@@ -121,53 +121,14 @@ def load_unified_data():
     except Exception as e:
         return None, None, None, None
 
-# Load Data
-try:
-    df = load_data()
-except Exception as e:
-    st.error(f"Critical error loading data: {e}")
-    st.stop()
-
-if df.empty:
-    st.warning("No data found. Please ensure CSV files are in the directory.")
-    st.stop()
-
-# --- SIDEBAR FILTERS ---
-st.sidebar.header("Filter Data")
-
-# Date Range
-min_date = df['date'].min()
-max_date = df['date'].max()
-date_range = st.sidebar.date_input(
-    "Select Date Range",
-    value=(min_date, max_date),
-    min_value=min_date,
-    max_value=max_date
-)
-
-# Filter by Date
-if len(date_range) == 2:
-    start_date, end_date = date_range
-    df_filtered = df[(df['date'] >= pd.to_datetime(start_date)) & (df['date'] <= pd.to_datetime(end_date))]
-else:
-    df_filtered = df
-
-# State Filter
-all_states = sorted(df['state'].dropna().unique())
-selected_states = st.sidebar.multiselect("Select State", all_states, default=all_states[:1] if all_states else None)
-
-if selected_states:
-    df_filtered = df_filtered[df_filtered['state'].isin(selected_states)]
-    
-# District Filter
-available_districts = sorted(df_filtered['district'].dropna().unique())
-selected_districts = st.sidebar.multiselect("Select District", available_districts)
-
-if selected_districts:
-    df_filtered = df_filtered[df_filtered['district'].isin(selected_districts)]
-
 # --- NAVIGATION ---
-page = st.sidebar.radio("Navigate", ["Dashboard Overview", "One Nation One ID ONE LIFE"])
+page = st.sidebar.radio("Navigate", ["One Nation One ID ONE LIFE", "Dashboard Overview"])
+
+# Date Range (Global Placeholders)
+start_date, end_date = None, None
+selected_states, selected_districts = [], []
+
+# Additional Navigation Logic moved inside pages to allow lazy loading
 
 if page == "One Nation One ID ONE LIFE":
     st.title("One Nation One ID ONE LIFE")
@@ -273,91 +234,127 @@ if page == "One Nation One ID ONE LIFE":
 
 elif page == "Dashboard Overview":
     # --- MAIN DASHBOARD ---
-
     st.title("Aadhar Analytics Dashboard")
     st.markdown("Interactive analysis of Demographic, Biometric, and Enrolment trends across India.")
 
-    # 1. Key Metrics
-    st.subheader("Overview")
-    col1, col2, col3, col4 = st.columns(4)
+    # Load Data conditionally
+    with st.spinner("Loading Analytics Data..."):
+        df = load_data()
 
-    # Calculate metrics (Handling NaN with fillna(0))
-    total_enrolments = df_filtered[['age_0_5', 'age_5_17', 'age_18_greater']].fillna(0).sum().sum()
-    total_demo_updates = df_filtered[['demo_age_5_17', 'demo_age_17_']].fillna(0).sum().sum()
-    total_bio_updates = df_filtered[['bio_age_5_17', 'bio_age_17_']].fillna(0).sum().sum()
-    unique_districts = df_filtered['district'].nunique()
+    if df.empty:
+        st.info("⚠️ Analytics data not found (Large files excluded from repo). Please check the 'One Nation One ID' tab for the prototype demo.")
+    else:
+        # --- FILTERS (Specific to Dashboard) ---
+        st.sidebar.header("Filter Data")
+        
+        min_date = df['date'].min()
+        max_date = df['date'].max()
+        date_range = st.sidebar.date_input(
+            "Select Date Range",
+            value=(min_date, max_date),
+            min_value=min_date,
+            max_value=max_date
+        )
 
-    def metric_card(label, value, color="#4F46E5"):
-        return f"""
-        <div class="metric-card" style="border-left-color: {color};">
-            <div class="metric-label">{label}</div>
-            <div class="metric-value">{value:,.0f}</div>
-        </div>
-        """
+        if len(date_range) == 2:
+            start_date, end_date = date_range
+            df_filtered = df[(df['date'] >= pd.to_datetime(start_date)) & (df['date'] <= pd.to_datetime(end_date))]
+        else:
+            df_filtered = df
 
-    with col1:
-        st.markdown(metric_card("Total Enrolments", total_enrolments, "#10B981"), unsafe_allow_html=True)
-    with col2:
-        st.markdown(metric_card("Demographic Updates", total_demo_updates, "#3B82F6"), unsafe_allow_html=True)
-    with col3:
-        st.markdown(metric_card("Biometric Updates", total_bio_updates, "#F59E0B"), unsafe_allow_html=True)
-    with col4:
-        st.markdown(metric_card("Active Districts", unique_districts, "#8B5CF6"), unsafe_allow_html=True)
+        all_states = sorted(df['state'].dropna().unique())
+        selected_states = st.sidebar.multiselect("Select State", all_states, default=all_states[:1] if all_states else None)
 
-    st.markdown("---")
+        if selected_states:
+            df_filtered = df_filtered[df_filtered['state'].isin(selected_states)]
+            
+        available_districts = sorted(df_filtered['district'].dropna().unique())
+        selected_districts = st.sidebar.multiselect("Select District", available_districts)
 
-    # 2. Time Series Analysis
-    st.subheader("Trends Over Time")
-    tab1, tab2, tab3 = st.tabs(["Enrolments", "Demographic Updates", "Biometric Updates"])
+        if selected_districts:
+            df_filtered = df_filtered[df_filtered['district'].isin(selected_districts)]
 
-    # Aggregate by date
-    daily_data = df_filtered.groupby('date').sum(numeric_only=True).reset_index()
+        # 1. Key Metrics
+        st.subheader("Overview")
+        col1, col2, col3, col4 = st.columns(4)
 
-    with tab1:
-        fig_enrol = px.line(daily_data, x='date', y=['age_0_5', 'age_5_17', 'age_18_greater'],
-                            title="Enrolment Trends by Age Group",
-                            labels={'value': 'Count', 'variable': 'Age Group'},
-                            color_discrete_sequence=px.colors.qualitative.Pastel)
-        fig_enrol.update_layout(xaxis_title="Date", yaxis_title="Number of Enrolments")
-        st.plotly_chart(fig_enrol, use_container_width=True)
+        # Calculate metrics (Handling NaN with fillna(0))
+        total_enrolments = df_filtered[['age_0_5', 'age_5_17', 'age_18_greater']].fillna(0).sum().sum()
+        total_demo_updates = df_filtered[['demo_age_5_17', 'demo_age_17_']].fillna(0).sum().sum()
+        total_bio_updates = df_filtered[['bio_age_5_17', 'bio_age_17_']].fillna(0).sum().sum()
+        unique_districts = df_filtered['district'].nunique()
 
-    with tab2:
-        fig_demo = px.line(daily_data, x='date', y=['demo_age_5_17', 'demo_age_17_'],
-                           title="Demographic Updates Trends",
-                           labels={'value': 'Count', 'variable': 'Category'},
-                           color_discrete_sequence=px.colors.qualitative.Safe)
-        st.plotly_chart(fig_demo, use_container_width=True)
+        def metric_card(label, value, color="#4F46E5"):
+            return f"""
+            <div class="metric-card" style="border-left-color: {color};">
+                <div class="metric-label">{label}</div>
+                <div class="metric-value">{value:,.0f}</div>
+            </div>
+            """
 
-    with tab3:
-        fig_bio = px.line(daily_data, x='date', y=['bio_age_5_17', 'bio_age_17_'],
-                          title="Biometric Updates Trends",
-                          labels={'value': 'Count', 'variable': 'Category'},
-                          color_discrete_sequence=px.colors.qualitative.Vivid)
-        st.plotly_chart(fig_bio, use_container_width=True)
+        with col1:
+            st.markdown(metric_card("Total Enrolments", total_enrolments, "#10B981"), unsafe_allow_html=True)
+        with col2:
+            st.markdown(metric_card("Demographic Updates", total_demo_updates, "#3B82F6"), unsafe_allow_html=True)
+        with col3:
+            st.markdown(metric_card("Biometric Updates", total_bio_updates, "#F59E0B"), unsafe_allow_html=True)
+        with col4:
+            st.markdown(metric_card("Active Districts", unique_districts, "#8B5CF6"), unsafe_allow_html=True)
 
-    # 3. Geographical Analysis
-    st.subheader("Geographical Distribution")
-    col_geo1, col_geo2 = st.columns(2)
+        st.markdown("---")
 
-    # Group by State
-    state_data = df_filtered.groupby('state').sum(numeric_only=True).reset_index()
-    state_data['Total Enrolment'] = state_data[['age_0_5', 'age_5_17', 'age_18_greater']].sum(axis=1)
-    state_data['Total Updates'] = state_data[['demo_age_5_17', 'demo_age_17_', 'bio_age_5_17', 'bio_age_17_']].sum(axis=1)
+        # 2. Time Series Analysis
+        st.subheader("Trends Over Time")
+        tab1, tab2, tab3 = st.tabs(["Enrolments", "Demographic Updates", "Biometric Updates"])
 
-    with col_geo1:
-        fig_state_enrol = px.bar(state_data.sort_values("Total Enrolment", ascending=False).head(10), 
-                                 x='Total Enrolment', y='state', orientation='h',
-                                 title="Top 10 States by Enrolment",
-                                 color='Total Enrolment', color_continuous_scale='Viridis')
-        st.plotly_chart(fig_state_enrol, use_container_width=True)
+        # Aggregate by date
+        daily_data = df_filtered.groupby('date').sum(numeric_only=True).reset_index()
 
-    with col_geo2:
-        fig_state_updates = px.bar(state_data.sort_values("Total Updates", ascending=False).head(10), 
-                                   x='Total Updates', y='state', orientation='h',
-                                   title="Top 10 States by Updates (Demo + Bio)",
-                                   color='Total Updates', color_continuous_scale='Magma')
-        st.plotly_chart(fig_state_updates, use_container_width=True)
+        with tab1:
+            fig_enrol = px.line(daily_data, x='date', y=['age_0_5', 'age_5_17', 'age_18_greater'],
+                                title="Enrolment Trends by Age Group",
+                                labels={'value': 'Count', 'variable': 'Age Group'},
+                                color_discrete_sequence=px.colors.qualitative.Pastel)
+            fig_enrol.update_layout(xaxis_title="Date", yaxis_title="Number of Enrolments")
+            st.plotly_chart(fig_enrol, use_container_width=True)
 
-    # 4. Detailed Data View
-    with st.expander("View Raw Data"):
-        st.dataframe(df_filtered.head(100), use_container_width=True)
+        with tab2:
+            fig_demo = px.line(daily_data, x='date', y=['demo_age_5_17', 'demo_age_17_'],
+                               title="Demographic Updates Trends",
+                               labels={'value': 'Count', 'variable': 'Category'},
+                               color_discrete_sequence=px.colors.qualitative.Safe)
+            st.plotly_chart(fig_demo, use_container_width=True)
+
+        with tab3:
+            fig_bio = px.line(daily_data, x='date', y=['bio_age_5_17', 'bio_age_17_'],
+                              title="Biometric Updates Trends",
+                              labels={'value': 'Count', 'variable': 'Category'},
+                              color_discrete_sequence=px.colors.qualitative.Vivid)
+            st.plotly_chart(fig_bio, use_container_width=True)
+
+        # 3. Geographical Analysis
+        st.subheader("Geographical Distribution")
+        col_geo1, col_geo2 = st.columns(2)
+
+        # Group by State
+        state_data = df_filtered.groupby('state').sum(numeric_only=True).reset_index()
+        state_data['Total Enrolment'] = state_data[['age_0_5', 'age_5_17', 'age_18_greater']].sum(axis=1)
+        state_data['Total Updates'] = state_data[['demo_age_5_17', 'demo_age_17_', 'bio_age_5_17', 'bio_age_17_']].sum(axis=1)
+
+        with col_geo1:
+            fig_state_enrol = px.bar(state_data.sort_values("Total Enrolment", ascending=False).head(10), 
+                                     x='Total Enrolment', y='state', orientation='h',
+                                     title="Top 10 States by Enrolment",
+                                     color='Total Enrolment', color_continuous_scale='Viridis')
+            st.plotly_chart(fig_state_enrol, use_container_width=True)
+
+        with col_geo2:
+            fig_state_updates = px.bar(state_data.sort_values("Total Updates", ascending=False).head(10), 
+                                       x='Total Updates', y='state', orientation='h',
+                                       title="Top 10 States by Updates (Demo + Bio)",
+                                       color='Total Updates', color_continuous_scale='Magma')
+            st.plotly_chart(fig_state_updates, use_container_width=True)
+
+        # 4. Detailed Data View
+        with st.expander("View Raw Data"):
+            st.dataframe(df_filtered.head(100), use_container_width=True)
